@@ -1,7 +1,16 @@
+import argparse
 import math
 import random
 import sys
 from pathlib import Path
+
+try:
+    import numpy as np
+    import subprocess
+    from scipy.io import wavfile
+except ImportError:
+    print("Missing packages. Please run: pip install numpy scipy")
+    sys.exit(1)
 
 try:
     import pygame
@@ -203,6 +212,11 @@ def draw_ball(screen, ball, glow_enabled):
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Ball Simulation")
+    parser.add_argument("--record", action="store_true", help="Record simulation to video")
+    args = parser.parse_args()
+    record_video = args.record
+
     pygame.init()
     wall_hit_sound = None
     try:
@@ -216,6 +230,31 @@ def main():
     clock = pygame.time.Clock()
     font = pygame.font.SysFont(None, 36, bold=True)
 
+    video_process = None
+    collision_frames = []
+    frame_count = 0
+    
+    if record_video:
+        ffmpeg_cmd = [
+            'ffmpeg', '-y',
+            '-f', 'rawvideo',
+            '-vcodec', 'rawvideo',
+            '-s', f'{WIDTH}x{HEIGHT}',
+            '-pix_fmt', 'rgb24',
+            '-r', str(FPS),
+            '-i', '-',
+            '-c:v', 'libx264',
+            '-crf', '18',
+            '-preset', 'fast',
+            '-pix_fmt', 'yuv420p',
+            'temp_video.mp4'
+        ]
+        video_process = subprocess.Popen(ffmpeg_cmd, stdin=subprocess.PIPE)
+        print("Recording started in High Quality mode. Running as fast as possible until 800 balls...")
+
+    collision_frames = []
+    frame_count = 0
+
     space = pymunk.Space()
     space.gravity = (0, 900)
     gap_center = WIDTH / 2
@@ -223,7 +262,9 @@ def main():
     gap_body = add_box_walls(space, gap_center)
 
     def play_wall_hit(arbiter, space, data):
-        if wall_hit_sound is not None:
+        if record_video:
+            collision_frames.append(frame_count)
+        if wall_hit_sound is not None and not record_video:
             wall_hit_sound.play()
         return True
 
@@ -278,7 +319,62 @@ def main():
             draw_ball(screen, ball, glow_enabled)
 
         pygame.display.flip()
-        clock.tick(FPS)
+        
+        if record_video:
+            # Record frame
+            frame = pygame.surfarray.array3d(screen)
+            frame = frame.transpose([1, 0, 2])
+            video_process.stdin.write(frame.tobytes())
+            frame_count += 1
+            
+            if len(balls) >= 800:
+                print("Reached 800 balls! Saving video and generating audio...")
+                running = False
+        else:
+            clock.tick(FPS)
+
+    if record_video and video_process:
+        video_process.stdin.close()
+        video_process.wait()
+        
+        print("Synthesizing audio track...")
+        try:
+            freq = pygame.mixer.get_init()[0]
+            snd_array = pygame.sndarray.samples(wall_hit_sound)
+            if len(snd_array.shape) == 1:
+                snd_array = snd_array.reshape(-1, 1)
+            channels = snd_array.shape[1]
+            
+            total_samples = int((frame_count / FPS) * freq) + len(snd_array)
+            audio_track = np.zeros((total_samples, channels), dtype=np.float32)
+            
+            for f in collision_frames:
+                start = int((f / FPS) * freq)
+                end = start + len(snd_array)
+                audio_track[start:end] += snd_array
+                
+            max_val = np.max(np.abs(audio_track))
+            if max_val > 0:
+                scale = min(1.0, 32767.0 / max_val)
+                audio_track = audio_track * scale
+                
+            audio_track = audio_track.astype(np.int16)
+            wavfile.write('temp_audio.wav', freq, audio_track)
+            
+            print("Merging video and audio...")
+            merge_cmd = [
+                'ffmpeg', '-y',
+                '-i', 'temp_video.mp4',
+                '-i', 'temp_audio.wav',
+                '-c:v', 'copy',
+                '-c:a', 'aac',
+                '-b:a', '192k',
+                'simulation_800_balls.mp4'
+            ]
+            subprocess.run(merge_cmd, check=True)
+            print("Done! Final video saved to simulation_800_balls.mp4")
+        except Exception as e:
+            print(f"Error making audio: {e}")
 
     pygame.quit()
 
