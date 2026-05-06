@@ -20,7 +20,7 @@ except ImportError as exc:
 
 WIDTH, HEIGHT = 720, 1280
 FPS = 60
-INITIAL_BALLS = 6
+INITIAL_BALLS = 1
 RADIUS = 14
 BOX_W, BOX_H = 640, 540
 GAP_WIDTH = 124
@@ -65,8 +65,8 @@ def add_box_walls(space, gap_center):
     ]
 
     for wall in static_walls:
-        wall.elasticity = 0.85
-        wall.friction = 0.4
+        wall.elasticity = 1.0
+        wall.friction = 0.0
         wall.collision_type = WALL_COLLISION_TYPE
     space.add(*static_walls)
 
@@ -77,8 +77,8 @@ def add_box_walls(space, gap_center):
     right_floor = pymunk.Segment(gap_body, (GAP_WIDTH / 2, 0), (BOX_W * 2, 0), wall_thickness)
     
     for wall in [left_floor, right_floor]:
-        wall.elasticity = 0.85
-        wall.friction = 0.4
+        wall.elasticity = 1.0
+        wall.friction = 0.0
         wall.collision_type = WALL_COLLISION_TYPE
         
     space.add(gap_body, left_floor, right_floor)
@@ -138,8 +138,8 @@ def spawn_ball(space, balls):
     body.velocity = random_velocity()
 
     shape = pymunk.Circle(body, RADIUS)
-    shape.elasticity = 0.85
-    shape.friction = 0.4
+    shape.elasticity = 1.0
+    shape.friction = 0.0
     shape.collision_type = BALL_COLLISION_TYPE
 
     color = random.choice(PALETTE)
